@@ -1,11 +1,11 @@
 ---
 name: godot-conventions
-description: Conventions for Godot 4 projects. ALWAYS use this skill before writing, editing, refactoring, or reviewing GDScript (.gd), scenes (.tscn), or resources (.tres), and before structuring a Godot game — covers scenes over code, multiplayer with MultiplayerSynchronizer, sound effects, game backend database migrations, animation retargeting, and coding conventions (no comments).
+description: Conventions for Godot 4.4+ projects. ALWAYS use this skill before writing, editing, refactoring, or reviewing GDScript (.gd), scenes (.tscn), or resources (.tres), and before structuring a Godot game — covers scenes over code, multiplayer with MultiplayerSynchronizer, sound effects, game backend database migrations, animation retargeting, and coding conventions (no comments).
 ---
 
 # Godot Conventions
 
-Standards for Godot 4 projects. **Before finishing any task, audit your own diff against every rule in this file** and fix what breaks them.
+Standards for Godot 4.4+ projects (typed dictionaries required). **Before finishing any task, audit your own diff against every rule in this file** and fix what breaks them.
 
 ## 🌳 Scenes Over Code
 
@@ -21,7 +21,7 @@ Standards for Godot 4 projects. **Before finishing any task, audit your own diff
 - **RPCs for One-Shot Events Only**: Lobby events, match start, chat — not continuous state.
 - **Gotchas**:
     - Synchronizers pair by `NodePath`: the node must exist at the same path on every peer from the start.
-    - `peer_connected` also fires on clients, with the server's id. Guard host-only logic with `multiplayer.is_server()`.
+    - `peer_connected` also fires on clients: once for the server (id `1`) and once for every other client. Guard host-only logic with `multiplayer.is_server()`.
 
 ## 🔊 Sound Effects: Ephemeral Voices
 
@@ -37,7 +37,7 @@ func _ready() -> void:
 	play()
 ```
 
-`sfx.gd`, the root script of the `Sfx` autoload scene, with streams assigned in the inspector:
+`sfx.gd`, the root script of the `Sfx` autoload scene, with streams assigned in the inspector and `process_mode` set to `Always` on the root so sounds still play while the tree is paused:
 
 ```gdscript
 extends Node
@@ -47,6 +47,9 @@ const VOICE := preload("res://audio/sfx_voice.tscn")
 @export var streams: Dictionary[StringName, AudioStream]
 
 func play(key: StringName) -> void:
+	if not streams.has(key):
+		push_warning("Unknown sfx key: %s" % key)
+		return
 	var voice: AudioStreamPlayer = VOICE.instantiate()
 	voice.stream = streams[key]
 	add_child(voice)
@@ -57,14 +60,14 @@ func play(key: StringName) -> void:
 
 ## 🗄 Game Backend Database
 
-- **Before Production**: Edit `schema.sql` directly (`CREATE TABLE IF NOT EXISTS`) and say the database must be recreated (`docker compose down -v`). No `ALTER TABLE`, no migration files.
+- **Before Production**: Edit `schema.sql` directly (`CREATE TABLE IF NOT EXISTS`) and say the database must be recreated by removing only its volume (`docker compose down && docker volume rm <project>_<db-volume>`). Never `docker compose down -v`: it wipes every volume of the project. No `ALTER TABLE`, no migration files.
 - **Once in Production**: Write real migrations; never recreate the database.
 
 ## 🦴 Animation Retargeting
 
 - **Global Space**: Retarget bone rotations in global space (`G_target = G_source · C`). Copying local rotations passes numeric checks but bends limbs wrong when rest axes differ by 90° or 180°.
 - **Verify by Rendering**: Check a retarget by rendering poses, never by numbers alone.
-- **Gotcha**: `AnimationNodeAnimation.loop_mode` does not serialize in `.tres`; set looping on the `Animation` resource itself.
+- **Gotcha**: `AnimationNodeAnimation.loop_mode` only applies (and only serializes in `.tres`) when `use_custom_timeline` is on. Otherwise set looping on the `Animation` resource itself, knowing it affects every user of that animation.
 
 ## 🖋 Coding Standards
 
